@@ -333,7 +333,12 @@
     for (const k of kinds) el.addEventListener(k, own, { passive: true });
     // A finger down, and lifted: what it left near an end shows more then, if no fling carries on.
     const down = () => { touching = true; };
-    const up = (e: TouchEvent) => { if (e.touches.length) return; touching = false; if (!moving) check(); };
+    const up = (e: TouchEvent) => {
+      // Lifted, when no finger is left on this row: one on another row is that row's.
+      if ([...e.touches].some((t) => t.target instanceof Node && el.contains(t.target))) return;
+      touching = false;
+      if (!moving) check();
+    };
     el.addEventListener('touchstart', down, { passive: true });
     const ends = ['touchend', 'touchcancel'] as const;
     for (const k of ends) el.addEventListener(k, up, { passive: true });

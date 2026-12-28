@@ -299,9 +299,9 @@ describe('what a row shows of its stretch', () => {
     await sending;
     expect(s.sentFrom.size).toBe(0);
     // Sent with no row named, or in a conversation nothing is held of, nothing is kept.
-    void s.sent(a.conversation, { ...msg(102), from: 'ann' });
-    void s.sent({ kind: 'channel', name: 'elsewhere' }, { ...msg(103), from: 'ann' }, 'm103');
+    const others = [s.sent(a.conversation, { ...msg(102), from: 'ann' }), s.sent({ kind: 'channel', name: 'elsewhere' }, { ...msg(103), from: 'ann' }, 'm103')];
     expect(s.sentFrom.size).toBe(0);
+    await Promise.all(others);
   });
 
   it('keeps which cards are opened whole apart from how far it has grown', async () => {

@@ -346,7 +346,7 @@ cleared conversation's turns and windows.
   back to them. The composer takes the focus only when asked to, never for a live update. A reply konnect doesn't take comes
   back with its words and why, and goes again under the same nonce, so it is never kept twice.
 - **Sent,** it comes in at the newest end of its row and takes the focus (the row shows on to there,
-  however far back its mention is: the store's `sentFrom`), if the row's stretch reaches
+  as far back as its cap lets it: the store's `sentFrom`), if the row's stretch reaches
   that end; the toast's Open goes to it either way. Nothing of others' is marked read that sending in
   the conversation wouldn't mark.
 - **Not here:** attaching files. The row's Open leads to the conversation, which has it.
