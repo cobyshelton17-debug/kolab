@@ -218,13 +218,16 @@
     if (hasNewer && (pinned || el.scrollLeft + el.clientWidth > el.scrollWidth - pitch * 2)) void store.more(row, 'newer', limits);
   }
   // What the person sent from this row comes in at its newest end: the row shows on to there, however
-  // far back it was, its older end as it was. Told by the store, so it holds for a row drawn later.
+  // far back it was, its older end as it was; unless that is more than a row shows (its cap), when
+  // it stays where it is, with what was answered.
   $effect(() => {
     const id = store.sentFrom.get(row.id);
     if (!id || !stretch?.ids.includes(id)) return;
     untrack(() => {
       store.sentFrom.delete(row.id);
-      if (!shownIds.includes(id)) store.views.set(row.id, { ...view, from: undefined, to: shownIds.at(-1), grown: true });
+      const to = shownIds.at(-1);
+      if (shownIds.includes(id) || !to || stretch.ids.indexOf(to) >= limits.cap) return;
+      store.views.set(row.id, { ...view, from: undefined, to, grown: true });
     });
   });
   // What it shows changed (more loaded, a live message): look again once it is drawn.
@@ -330,7 +333,7 @@
     for (const k of kinds) el.addEventListener(k, own, { passive: true });
     // A finger down, and lifted: what it left near an end shows more then, if no fling carries on.
     const down = () => { touching = true; };
-    const up = () => { touching = false; if (!moving) check(); };
+    const up = (e: TouchEvent) => { if (e.touches.length) return; touching = false; if (!moving) check(); };
     el.addEventListener('touchstart', down, { passive: true });
     const ends = ['touchend', 'touchcancel'] as const;
     for (const k of ends) el.addEventListener(k, up, { passive: true });

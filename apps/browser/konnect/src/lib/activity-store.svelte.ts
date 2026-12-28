@@ -6,6 +6,7 @@
  * while the person is in a conversation it opened. Loads more of a stretch at either end through the
  * conversation's own list, one load per conversation and side at a time.
  */
+import { tick } from 'svelte';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { VirtualItem } from '@tanstack/virtual-core';
 import { KonnectRefused, conversationPage, toMsg, type KonnectApi, type Msg, type PageAt } from '@konjir/konnect-client';
@@ -34,7 +35,7 @@ export class ActivityStore {
   readonly positions = new Map<string, RowPos>();
   /** Messages that came in live, at a stretch's newest end, for a moment: they fade in. */
   readonly arrived = new SvelteSet<string>();
-  /** What the person sent from a row, by the row's id, until the row has shown it (ActivityRow): it comes in at the row's newest end, however far back the row was. */
+  /** What the person has just sent from a row, by the row's id, while it is read and the row takes it (ActivityRow): it comes in at the row's newest end, however far back the row was. Kept no longer than that: a row doesn't move for it later. */
   readonly sentFrom = new SvelteMap<string, string>();
   /** Loads under way, `<conversation><` toward older and `<conversation>>` toward newer. */
   readonly loading = new SvelteSet<string>();
@@ -244,13 +245,19 @@ export class ActivityStore {
    */
   async sent(conversation: GridConversation, m: Msg, row?: string): Promise<void> {
     const conv = convKey(conversation);
-    if (row) this.sentFrom.set(row, m.id);
     // What it answers has a reply now, whether or not anything of the conversation is held.
     if (m.reply_to) this.replied.add(m.reply_to);
     const pieces = this.stretches.get(conv);
     if (!pieces) return;
-    this.stretches.set(conv, pieces.map((p) => (p.newer === null && p.ids.length > 0 && p.ids[0]! < m.id ? { ...p, newer: { around: p.ids[0]! } } : p)));
-    await this.readNewestEnd(conv);
+    if (row) this.sentFrom.set(row, m.id);
+    try {
+      this.stretches.set(conv, pieces.map((p) => (p.newer === null && p.ids.length > 0 && p.ids[0]! < m.id ? { ...p, newer: { around: p.ids[0]! } } : p)));
+      await this.readNewestEnd(conv);
+    } finally {
+      // The row has had its turn (tick): where its stretch doesn't reach what was sent, it stays as it is.
+      await tick();
+      if (row && this.sentFrom.get(row) === m.id) this.sentFrom.delete(row);
+    }
   }
 
   /** Opens a card whole, or closes it. */
