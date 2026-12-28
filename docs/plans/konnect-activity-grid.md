@@ -304,7 +304,8 @@ cleared conversation's turns and windows.
     than the tallest card shows). A message with more always has Show all. A row draws a dozen
     cards, so a long report in each was most of the cost of a row.
   - **A phone's row shows more only once a swipe has come to rest.** Cards added at the older end
-    move what is scrolled, which a finger or a fling still moving it would fight.
+    move what is scrolled, which a finger or a fling still moving it would fight. So a fast swipe
+    stops at the last card the row has, and more are there a moment after.
   - **A row is given the grid's width**, so it's drawn once, at its size. A row that measures itself
     first is drawn at a desk's size and then again at a phone's.
 - **Where a row starts:** the anchor sits at `min(width / 3, (width - card) / 2)`. That is a third in on
