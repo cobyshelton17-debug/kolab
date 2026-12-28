@@ -12,6 +12,7 @@
  * this file knows the parser.
  */
 import { Lexer, type Token, type Tokens } from 'marked';
+import { wordEnd } from './thread.ts';
 
 export type Align = 'left' | 'center' | 'right' | null;
 
@@ -155,9 +156,7 @@ function startOfInline(nodes: Inline[], room: Room): Inline[] {
       out.push(n);
     } else if (n.type === 'text' || n.type === 'code') {
       if (n.text.length > room.left) {
-        // Never between the two halves of one character.
-        const high = n.text.charCodeAt(room.left - 1);
-        out.push({ ...n, text: n.text.slice(0, high >= 0xd800 && high <= 0xdbff ? room.left - 1 : room.left) });
+        out.push({ ...n, text: n.text.slice(0, wordEnd(n.text, room.left)) });
         room.left = 0;
         room.cut = true;
         break;

@@ -44,7 +44,7 @@
   const backTo = (to: ReplyTo) => answered(to)?.focus();
   // Sent: the focus, which went with the composer, goes back to what was answered.
   async function replied(to: ReplyTo, sent: Msg) {
-    void store.sent(to.conversation, sent);
+    void store.sent(to.conversation, sent, to.row);
     await tick();
     if (!document.activeElement || document.activeElement === document.body) backTo(to);
   }

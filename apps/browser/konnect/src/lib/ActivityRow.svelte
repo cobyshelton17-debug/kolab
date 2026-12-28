@@ -129,7 +129,9 @@
   const xOf = (el: HTMLElement) => (scroller ? el.getBoundingClientRect().left - scroller.getBoundingClientRect().left + scroller.scrollLeft : 0);
   const cardEl = (id: string) => scroller?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`) ?? undefined;
   /** The card at the left edge of what is seen. */
-  const leftCard = () => [...(scroller?.querySelectorAll<HTMLElement>('[data-card]') ?? [])].find((c) => xOf(c) + c.offsetWidth > scroller!.scrollLeft + 1);
+  /** The card at the left edge of what is seen; of those that stay, when the row is about to show `staying` alone. */
+  const leftCard = (staying?: readonly string[]) => [...(scroller?.querySelectorAll<HTMLElement>('[data-card]') ?? [])]
+    .find((c) => xOf(c) + c.offsetWidth > scroller!.scrollLeft + 1 && (!staying || staying.includes(c.dataset.card!)));
   const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const scrollTo = (left: number, smooth: boolean) => scroller?.scrollTo({ left: Math.max(0, left), behavior: smooth && !reduced() ? 'smooth' : 'instant' });
 
@@ -177,7 +179,20 @@
   // Away from the mention: Back to mention shows.
   let away = $state(false);
   let frame = 0;
+  // On a phone, more is shown only once a swipe has come to rest. Cards added at the older end move
+  // what is scrolled (below), which a finger or a fling still moving it fights; and a phone's row
+  // shows more every few cards. `touching`: a finger is down; `moving`: it scrolled within REST_MS.
+  const REST_MS = 120;
+  let touching = false;
+  let moving = false;
+  let rest: ReturnType<typeof setTimeout> | undefined;
+  const atRest = () => !phone || (!touching && !moving);
   function onScroll() {
+    if (phone) {
+      moving = true;
+      clearTimeout(rest);
+      rest = setTimeout(() => { moving = false; check(); }, REST_MS);
+    }
     if (frame) return;
     frame = requestAnimationFrame(() => { frame = 0; check(); });
   }
@@ -197,10 +212,21 @@
     } else { furthest = Math.max(furthest, el.scrollLeft); size = sizeOf(el); }
     const to = heading && cardEl(heading);
     if (to && Math.abs(el.scrollLeft - Math.min(Math.max(0, xOf(to) - inset), el.scrollWidth - el.clientWidth)) < 8) heading = undefined;
-    // Within two cards of an end: more that way.
+    // Within two cards of an end: more that way (on a phone, once it has come to rest there).
+    if (!atRest()) return;
     if (hasOlder && el.scrollLeft < pitch * 2) void store.more(row, 'older', limits);
     if (hasNewer && (pinned || el.scrollLeft + el.clientWidth > el.scrollWidth - pitch * 2)) void store.more(row, 'newer', limits);
   }
+  // What the person sent from this row comes in at its newest end: the row shows on to there, however
+  // far back it was, its older end as it was. Told by the store, so it holds for a row drawn later.
+  $effect(() => {
+    const id = store.sentFrom.get(row.id);
+    if (!id || !stretch?.ids.includes(id)) return;
+    untrack(() => {
+      store.sentFrom.delete(row.id);
+      if (!shownIds.includes(id)) store.views.set(row.id, { ...view, from: undefined, to: shownIds.at(-1), grown: true });
+    });
+  });
   // What it shows changed (more loaded, a live message): look again once it is drawn.
   $effect(() => { void shownIds; void stretch?.newer; void stretch?.older; untrack(() => { if (placed) requestAnimationFrame(check); }); });
 
@@ -210,7 +236,8 @@
     const ids = shownIds;
     untrack(() => {
       if (!scroller || !placed || (ids[0] === prevNewest && ids.at(-1) === prevOldest)) return;
-      const left = leftCard();
+      // A card that stays: one let go at the older end (past the row's cap) can't say where the rest were.
+      const left = leftCard(ids);
       keep = left ? { id: left.dataset.card!, left: xOf(left) - scroller.scrollLeft } : undefined;
     });
   });
@@ -269,7 +296,9 @@
         store.views.set(row.id, { ...view, from: i <= half ? undefined : stretch.ids[i - half], to: stretch.ids[Math.min(stretch.ids.length - 1, i + half - 1)], grown: true });
         await tick();
       }
-      const el = cardEl(id);
+      // One the row has only now been told to show is drawn a moment later.
+      let el = cardEl(id);
+      if (!el && shownIds.includes(id)) { await tick(); el = cardEl(id); }
       if (!el) return;
       goTo(id);
       el.focus({ preventScroll: true });
@@ -299,7 +328,19 @@
     const own = () => { heading = undefined; };
     const kinds = ['wheel', 'pointerdown', 'touchstart'] as const;
     for (const k of kinds) el.addEventListener(k, own, { passive: true });
-    return () => { ro.disconnect(); for (const k of kinds) el.removeEventListener(k, own); };
+    // A finger down, and lifted: what it left near an end shows more then, if no fling carries on.
+    const down = () => { touching = true; };
+    const up = () => { touching = false; if (!moving) check(); };
+    el.addEventListener('touchstart', down, { passive: true });
+    const ends = ['touchend', 'touchcancel'] as const;
+    for (const k of ends) el.addEventListener(k, up, { passive: true });
+    return () => {
+      ro.disconnect();
+      clearTimeout(rest);
+      for (const k of kinds) el.removeEventListener(k, own);
+      el.removeEventListener('touchstart', down);
+      for (const k of ends) el.removeEventListener(k, up);
+    };
   };
 </script>
 

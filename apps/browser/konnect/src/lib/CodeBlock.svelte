@@ -15,7 +15,7 @@
 
   /** What is drawn of it: all, or its first `shown` lines. */
   const drawn = $derived.by(() => {
-    if (shown === undefined) return text;
+    if (shown === undefined || shown < 1) return text;
     let end = -1;
     for (let n = 0; n < shown; n++) {
       end = text.indexOf('\n', end + 1);

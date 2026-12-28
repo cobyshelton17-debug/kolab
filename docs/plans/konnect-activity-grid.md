@@ -140,7 +140,7 @@ What counts as a mention, from the person's side:
 ## Live
 
 - **A new message in a conversation** that's on screen is added at the **newer** (left) end of each
-  of its rows. If the person has scrolled that row away from its newest end, its `scrollLeft` is
+  of its rows that shows that end: one opened within its few cards of it, or scrolled there. If the person has scrolled that row away from its newest end, its `scrollLeft` is
   corrected, so what they're looking at doesn't move. If the row is at its newest end, the new card
   slides in.
 - **A new mention** adds a row at the top. If the person is at the top, it appears; if they've
@@ -303,6 +303,8 @@ cleared conversation's turns and windows.
   - **A card draws only the start of its message** until it's opened (`CARD_LINES`, 24 lines, more
     than the tallest card shows). A message with more always has Show all. A row draws a dozen
     cards, so a long report in each was most of the cost of a row.
+  - **A phone's row shows more only once a swipe has come to rest.** Cards added at the older end
+    move what is scrolled, which a finger or a fling still moving it would fight.
   - **A row is given the grid's width**, so it's drawn once, at its size. A row that measures itself
     first is drawn at a desk's size and then again at a phone's.
 - **Where a row starts:** the anchor sits at `min(width / 3, (width - card) / 2)`. That is a third in on
@@ -342,7 +344,8 @@ cleared conversation's turns and windows.
   conversation and back. Escape goes back to the card, keeping them, and Reply or `R` there comes
   back to them. The composer takes the focus only when asked to, never for a live update. A reply konnect doesn't take comes
   back with its words and why, and goes again under the same nonce, so it is never kept twice.
-- **Sent,** it comes in at the newest end of its row and takes the focus, if the row's stretch reaches
+- **Sent,** it comes in at the newest end of its row and takes the focus (the row shows on to there,
+  however far back its mention is: the store's `sentFrom`), if the row's stretch reaches
   that end; the toast's Open goes to it either way. Nothing of others' is marked read that sending in
   the conversation wouldn't mark.
 - **Not here:** attaching files. The row's Open leads to the conversation, which has it.

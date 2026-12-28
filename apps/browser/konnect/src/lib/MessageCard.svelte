@@ -19,7 +19,7 @@
   links, Reply and Show all, comes after it with Tab.
 -->
 <script lang="ts" module>
-  /** The lines of a message a card draws until it is opened: a phone's card, the tallest, shows about sixteen. */
+  /** The lines of a message a card draws until it is opened: more than a phone's card shows, which is about sixteen. */
   export const CARD_LINES = 24;
 </script>
 
@@ -65,18 +65,18 @@
   // Whether the message is longer than the card: it fades at the foot, and Show all opens it. The
   // card's content box keeps its height, so what is watched is the wrapper inside it, which grows with
   // what loads late (an image, a reference's card) as well as the box itself. A card not opened draws
-  // only the message's first lines (CARD_LINES, more than the tallest card shows): one with more is
-  // longer than the card whatever it measures.
+  // only the message's first lines (CARD_LINES): one with more is longer than the card whatever it
+  // measures, so Show all is there for what was left out.
   let taller = $state(false);
   let cut = $state(false);
   const over = $derived(taller || cut);
   const watch = (el: HTMLElement) => {
     const inner = el.firstElementChild as HTMLElement;
     const check = () => { taller = inner.offsetHeight > el.clientHeight + 2; };
-    // The observer says each one's size once as it starts, after the page is laid out: measuring here as well would lay it out for every card drawn.
     const ro = new ResizeObserver(check);
     ro.observe(el);
     ro.observe(inner);
+    check();
     return () => ro.disconnect();
   };
 </script>

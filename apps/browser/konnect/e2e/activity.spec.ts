@@ -320,12 +320,9 @@ test('on a phone a row opens with three cards either side of its mention, and sh
   await expect(strip(r)).toHaveAttribute('data-placed', 'true');
   const shown = () => r.locator('[data-card]').evaluateAll((cs) => cs.map((c) => (c as HTMLElement).dataset.card));
   expect(await shown()).toStrictEqual(ids.slice(17, 24));
-  // Toward older: six more, of what its window came with first.
-  await expect(async () => {
-    await strip(r).evaluate((s) => { s.scrollLeft = 0; });
-    expect((await shown()).length).toBeGreaterThan(7);
-  }).toPass();
-  expect((await shown()).length).toBeLessThanOrEqual(7 + 6);
+  // Toward older, once it has come to rest there: the three more its window came with, and nothing is read for them.
+  await strip(r).evaluate((s) => { s.scrollLeft = 0; });
+  await expect.poll(shown).toStrictEqual(ids.slice(14, 24));
   // And on to the conversation's oldest, a few at a time.
   await expect(async () => {
     await strip(r).evaluate((s) => { s.scrollLeft = 0; });
@@ -348,7 +345,7 @@ test('a card draws only the start of a long message until Show all, and a code b
   await expect(c.getByTestId('md-code')).toContainText('const step1 = run(1);');
   await expect(c).not.toContainText('const step90 = run(90);');
   await expect(c).not.toContainText('The last word of it.');
-  // What it leaves out is a click away, whatever the card measures.
+  // What it leaves out is a click away.
   await expect(c.getByTestId('show-all')).toHaveText('Show all');
   await c.getByTestId('copy-code').click();
   await expect(c.getByTestId('copy-code')).toContainText('Copied');
@@ -416,6 +413,37 @@ test('Reply on a card answers it from the grid: the composer under it says what 
   await expect(dock.getByTestId('composer')).toHaveValue('and this');
   await dock.getByRole('button', { name: "Don't reply" }).click();
   await expect(dock).toHaveCount(0);
+});
+
+test('a reply sent from a card far back in a busy channel still comes in at its row\'s newest end, with the focus, on a desk and on a phone', async ({ page }) => {
+  for (const [name, size] of [['reply-far-e2e', { width: 1280, height: 720 }], ['reply-far-phone-e2e', { width: 390, height: 844 }]] as const) {
+    // A mention, then a later one whose window meets the first's and reaches the channel's newest end:
+    // the first row's run of messages reaches that end, ten past its mention, more than it opens with.
+    const { mention } = await channelWith(name, 14, 7);
+    const [bo, cy] = await Promise.all([as('bo'), as('cy')]);
+    await bo.sendChannelMessage(name, `@ann and again in ${name}`, { mentions: ['ann'] });
+    let newest = '';
+    for (let i = 0; i < 3; i++) newest = (await cy.sendChannelMessage(name, `${name} later ${i}`)).sent.id;
+    await page.setViewportSize(size);
+    // Signed in once: the phone's turn opens Activity afresh.
+    if (name === 'reply-far-e2e') await signIn(page, '/hub/activity');
+    else await page.goto(`${KONNECT}/hub/activity`);
+    const r = row(page, mention);
+    await expect(strip(r)).toHaveAttribute('data-placed', 'true');
+    await expect(card(r, newest)).toHaveCount(0);
+    await card(r, mention).getByTestId('card-reply').click();
+    const dock = page.getByTestId('reply-dock');
+    await expect(dock.getByTestId('composer')).toBeFocused();
+    await page.keyboard.type(`on it, ${name}`);
+    await page.keyboard.press('Enter');
+    await expect(dock).toHaveCount(0);
+    const listed = (await (await as('bo')).channelMessages(name)).messages.filter((m) => m.from === 'ann');
+    expect(listed).toHaveLength(1);
+    await expect(card(r, listed[0]!.id)).toBeFocused();
+    await expect(card(r, listed[0]!.id)).toBeInViewport({ ratio: 0.9 });
+    // What it answers is still in the row.
+    await expect(card(r, mention)).toBeAttached();
+  }
 });
 
 test('a direct message is answered from its row; words written for one conversation aren\'t offered to another; and a reply that fails comes back to be sent again', async ({ page }) => {

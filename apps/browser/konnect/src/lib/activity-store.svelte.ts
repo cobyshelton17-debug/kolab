@@ -34,6 +34,8 @@ export class ActivityStore {
   readonly positions = new Map<string, RowPos>();
   /** Messages that came in live, at a stretch's newest end, for a moment: they fade in. */
   readonly arrived = new SvelteSet<string>();
+  /** What the person sent from a row, by the row's id, until the row has shown it (ActivityRow): it comes in at the row's newest end, however far back the row was. */
+  readonly sentFrom = new SvelteMap<string, string>();
   /** Loads under way, `<conversation><` toward older and `<conversation>>` toward newer. */
   readonly loading = new SvelteSet<string>();
   /** The grid's own scroll, kept for coming back to it: as a number, and as the row at its top (and how far into it), which a return goes back to though rows came or went above it. */
@@ -238,9 +240,11 @@ export class ActivityStore {
    * A message the person sent from the grid, or another list's dock: konnect needn't signal a sender of their own message, so
    * the stretch at its conversation's newest end is read on to it here, with whatever came before
    * it. Where that can't be read just now, the end is left stale, and read once a row shows it.
+   * `row`, the row it was sent from, shows on to it (sentFrom).
    */
-  async sent(conversation: GridConversation, m: Msg): Promise<void> {
+  async sent(conversation: GridConversation, m: Msg, row?: string): Promise<void> {
     const conv = convKey(conversation);
+    if (row) this.sentFrom.set(row, m.id);
     // What it answers has a reply now, whether or not anything of the conversation is held.
     if (m.reply_to) this.replied.add(m.reply_to);
     const pieces = this.stretches.get(conv);

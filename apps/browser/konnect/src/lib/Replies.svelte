@@ -57,7 +57,7 @@
   // one to the message shown is scrolled to. The focus, which went with the composer, goes back to
   // what was answered, unless the person moved it since.
   async function replied(to: ReplyTo, sent: Msg) {
-    void store.sent(to.conversation, sent);
+    void store.sent(to.conversation, sent, to.row);
     await tick();
     if (dialog?.open && (!document.activeElement || document.activeElement === document.body || document.activeElement === dialog)) backTo(to);
     await qc.invalidateQueries({ queryKey: keys.replies(team, to.m.id) });

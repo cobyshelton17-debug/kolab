@@ -172,7 +172,7 @@
   }
   let dock = $state<ReturnType<typeof ReplyDock>>();
   async function replied(to: ReplyTo, sent: Msg) {
-    await store.sent(to.conversation, sent);
+    await store.sent(to.conversation, sent, to.row);
     await tick();
     // The composer went with the focus in it: to what was sent, or what it answers. Elsewhere by now, it is left there.
     if (document.activeElement && document.activeElement !== document.body) return;
