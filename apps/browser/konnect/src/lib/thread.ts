@@ -85,6 +85,18 @@ export function isLong(text: string, lines = LONG_LINES): boolean {
 }
 
 /**
+ * Where to cut `text` at or before `at`, and after `from`: at the end of a word, when one ends
+ * within the last WORD characters (so no channel's name or address is read as a shorter one), and
+ * never between the two halves of one character.
+ */
+export function wordEnd(text: string, at: number, from = 0): number {
+  const WORD = 40;
+  for (let i = at; i > from && i > at - WORD; i--) if (/\s/.test(text[i]!)) return i;
+  const high = text.charCodeAt(at - 1);
+  return high >= 0xd800 && high <= 0xdbff ? at - 1 : at;
+}
+
+/**
  * The start of a person's message, shown as written: its first `lines` lines as an 80-character
  * column would wrap them, blank ones not counted, so each kept is at least a line on screen; the
  * text itself when it has no more. What is drawn where only a message's start shows (a folded
@@ -100,12 +112,7 @@ export function startOf(text: string, lines: number): string {
       // No room left and more words to come: cut before them.
       if (room <= 0) return text.slice(0, at).trimEnd();
       const needs = Math.ceil((end - at) / 80);
-      if (needs > room) {
-        // Cut inside the line, and never between the two halves of one character.
-        const cut = at + room * 80;
-        const high = text.charCodeAt(cut - 1);
-        return text.slice(0, high >= 0xd800 && high <= 0xdbff ? cut - 1 : cut);
-      }
+      if (needs > room) return text.slice(0, wordEnd(text, at + room * 80, at));
       room -= needs;
     }
     at = end + 1;

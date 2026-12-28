@@ -289,6 +289,17 @@ describe('what a row shows of its stretch', () => {
     expect(shown(s, a, ROW_LIMITS.phone)).toStrictEqual(['m049', 'm031']);
   });
 
+  it('remembers which row a message was sent from, for the row to show on to it', async () => {
+    const s = new ActivityStore(fakeApi().api);
+    const a = match(40);
+    await s.seed(a);
+    await s.sent(a.conversation, { ...msg(101), from: 'ann' }, a.id);
+    expect(s.sentFrom.get(a.id)).toBe('m101');
+    // Sent from a list with no row, nothing is kept.
+    await s.sent(a.conversation, { ...msg(102), from: 'ann' });
+    expect(s.sentFrom.size).toBe(1);
+  });
+
   it('keeps which cards are opened whole apart from how far it has grown', async () => {
     const s = new ActivityStore(fakeApi().api);
     const a = match(40);
