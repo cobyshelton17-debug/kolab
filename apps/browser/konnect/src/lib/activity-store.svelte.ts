@@ -35,7 +35,7 @@ export class ActivityStore {
   readonly positions = new Map<string, RowPos>();
   /** Messages that came in live, at a stretch's newest end, for a moment: they fade in. */
   readonly arrived = new SvelteSet<string>();
-  /** What the person has just sent from a row, by the row's id, while it is read and the row takes it (ActivityRow): it comes in at the row's newest end, however far back the row was. Kept no longer than that: a row doesn't move for it later. */
+  /** What the person has just sent from a row, by the row's id, while it is read and the row takes it (ActivityRow): it comes in at the row's newest end, as far back as a row's cap lets it show. Kept no longer than that: a row doesn't move for it later, nor does one drawn later. */
   readonly sentFrom = new SvelteMap<string, string>();
   /** Loads under way, `<conversation><` toward older and `<conversation>>` toward newer. */
   readonly loading = new SvelteSet<string>();
