@@ -1,10 +1,11 @@
 // Activity's store (activity-store.svelte.ts): which stretches it knows may have more since a live
-// update, a stretch seeded from an anchor alone (a search's match), and whose it is.
+// update, a stretch seeded from an anchor alone (a search's match), what each row shows of a stretch
+// its conversation's rows share, and whose it is.
 import { describe, expect, it } from 'vitest';
 import { KonnectRefused, type KonnectApi, type PageAt } from '@konjir/konnect-client';
 import type { ActivityRow, ChannelMessage, Message } from '@konjir/types';
 import { ActivityStore, activityStore, forgetActivity } from '#lib/activity-store.svelte.ts';
-import type { GridRow } from '#lib/activity-grid.ts';
+import { ROW_LIMITS, rowSpan, type GridRow, type RowLimits } from '#lib/activity-grid.ts';
 
 const msg = (n: number): ChannelMessage => ({ id: `m${String(n).padStart(3, '0')}`, channel: 'deploy', from: 'bo', message: `m ${n}`, reply_to: null, mentions: [], sent_at: '2026-12-17T00:00:00.000Z' });
 /** A row anchored on message `at`, its window `from` (newest) to `to`, at the conversation's end when `end`. */
@@ -159,7 +160,9 @@ describe('seed', () => {
     expect(k.calls).toStrictEqual([{ tool: 'agent', at: { around: 'm040' }, agent: 'ann-kj', with: 'cy' }]);
     expect([...s.stretches.keys()]).toStrictEqual(['as:ann-kj\u0000cy']);
     expect(s.stretchOf({ conversation: { kind: 'dm', with: 'cy' }, anchor: 'm040' })).toBeUndefined();
-    // Scrolled on, it reads on in the agent's conversation.
+    // Scrolled on, it shows what it holds that way, then reads on in the agent's conversation.
+    await s.more(match(40, { kind: 'dm', with: 'cy', as: 'ann-kj' }), 'older');
+    expect(k.calls).toHaveLength(1);
     await s.more(match(40, { kind: 'dm', with: 'cy', as: 'ann-kj' }), 'older');
     expect(k.calls[1]).toStrictEqual({ tool: 'agent', at: { cursor: 'older' }, agent: 'ann-kj', with: 'cy' });
   });
@@ -237,5 +240,62 @@ describe('the replies written from its lists', () => {
     await s.sent({ kind: 'channel', name: 'deploy' }, { id: 'm900', from: 'ann', message: 'yes', reply_to: 'm001', sent_at: '2026-12-17T00:00:00.000Z' });
     expect(s.replied.has('m001')).toBe(true);
     expect(s.stretches.size).toBe(0);
+  });
+});
+
+describe('what a row shows of its stretch', () => {
+  /** The newest and oldest messages a row shows. */
+  const shown = (s: ActivityStore, r: GridRow, limits: RowLimits = ROW_LIMITS.desk) => {
+    const ids = s.stretchOf(r)!.ids;
+    const [i0, i1] = rowSpan(ids, r.anchor, s.views.get(r.id), limits);
+    return [ids[i0], ids[i1]];
+  };
+
+  it('is its own mention and a few cards either side, though the stretch its conversation\'s rows share is long', async () => {
+    const s = new ActivityStore(fakeApi().api);
+    const [a, b] = [match(40), match(45)];
+    await s.seed(a);
+    // One stretch of fifty messages, m065 to m016, for both rows.
+    expect(s.stretchOf(b)).toBe(s.stretchOf(a));
+    expect(shown(s, a)).toStrictEqual(['m046', 'm034']);
+    expect(shown(s, b)).toStrictEqual(['m051', 'm039']);
+    expect(shown(s, a, ROW_LIMITS.phone)).toStrictEqual(['m043', 'm037']);
+  });
+
+  it('grows toward an end it is scrolled to, from what is held first and then the conversation\'s next page, and no other row grows with it', async () => {
+    const k = fakeApi();
+    const s = new ActivityStore(k.api);
+    const [a, b] = [match(40), match(45)];
+    await s.seed(a);
+    // What the stretch holds that way, with nothing read.
+    await s.more(a, 'older');
+    expect(k.calls).toHaveLength(1);
+    expect(shown(s, a)).toStrictEqual(['m046', 'm016']);
+    expect(shown(s, b)).toStrictEqual(['m051', 'm039']);
+    // At the stretch's end: the next page that way.
+    await s.more(a, 'older');
+    expect(k.calls[1]).toStrictEqual({ tool: 'channel', at: { cursor: 'older' } });
+    expect(s.stretchOf(a)!.ids.length).toBeGreaterThan(50);
+    expect(shown(s, b)).toStrictEqual(['m051', 'm039']);
+  });
+
+  it('grows by fewer on a phone', async () => {
+    const s = new ActivityStore(fakeApi().api);
+    const a = match(40);
+    await s.seed(a);
+    await s.more(a, 'older', ROW_LIMITS.phone);
+    expect(shown(s, a, ROW_LIMITS.phone)).toStrictEqual(['m043', 'm031']);
+    await s.more(a, 'newer', ROW_LIMITS.phone);
+    expect(shown(s, a, ROW_LIMITS.phone)).toStrictEqual(['m049', 'm031']);
+  });
+
+  it('keeps which cards are opened whole apart from how far it has grown', async () => {
+    const s = new ActivityStore(fakeApi().api);
+    const a = match(40);
+    await s.seed(a);
+    s.toggleOpen(a.id, 'm040');
+    expect(shown(s, a)).toStrictEqual(['m046', 'm034']);
+    await s.more(a, 'newer');
+    expect(s.views.get(a.id)!.open).toStrictEqual(['m040']);
   });
 });

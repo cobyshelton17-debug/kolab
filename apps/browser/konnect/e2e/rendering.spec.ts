@@ -6,7 +6,8 @@
  *   a line's end, a code block inside a numbered step, code and a link inside bold, a task list,
  *   struck words; nothing of it read as HTML; a code block's Copy and its colors;
  * - a person's message as written, an address in it a link;
- * - a long message folded, with Show more, and whole where the conversation is opened at it;
+ * - a long message folded, with Show more, only its start drawn till then (a code block's Copy
+ *   taking all of it), and whole where the conversation is opened at it;
  * - a reply to an agent's message in a channel mentions it, and the composer says so;
  * - above the composer, the agent a channel's mention or a DM waits on: not running, then working
  *   once it says so, with nothing sent in between.
@@ -99,6 +100,26 @@ test('a person\'s message is shown as written, an address in it a link', async (
   await expect(msg.locator('strong, em')).toHaveCount(0);
 });
 
+test('a folded message draws only the start of a long code block, and Copy takes all of it', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const code = Array.from({ length: 120 }, (_, i) => `const step${i + 1} = run(${i + 1}); // ${RUN}`).join('\n');
+  const { sent } = await (await reviewer()).sendChannelMessage(CHANNEL, `The whole script ${RUN}:\n\n\`\`\`ts\n${code}\n\`\`\`\n\nThe end of it ${RUN}.`);
+  await open(page);
+  const msg = row(page, sent.id);
+  const block = msg.getByTestId('md-code');
+  await expect(msg.getByTestId('long-message')).toHaveAttribute('data-folded', 'true');
+  await expect(block).toContainText('const step1 = run(1);');
+  await expect(block).not.toContainText('const step120 = run(120);');
+  await expect(msg).not.toContainText(`The end of it ${RUN}.`);
+  await block.getByTestId('copy-code').click();
+  await expect(block.getByTestId('copy-code')).toContainText('Copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code);
+  // Shown whole, it is all drawn.
+  await msg.getByTestId('fold').click();
+  await expect(block).toContainText('const step120 = run(120);');
+  await expect(msg).toContainText(`The end of it ${RUN}.`);
+});
+
 test('a long message is folded, Show more shows it whole, and it is whole where the conversation is opened at it', async ({ page }) => {
   const lines = Array.from({ length: 80 }, (_, i) => `line ${i + 1} of the log ${RUN}`);
   const { sent } = await (await reviewer()).sendChannelMessage(CHANNEL, lines.join('\n'));
@@ -110,6 +131,9 @@ test('a long message is folded, Show more shows it whole, and it is whole where 
   const folded = (await words.boundingBox())!.height;
   expect(folded).toBeLessThan(600);
   await expect(msg.getByTestId('fold')).toHaveText('Show more');
+  // Folded, only its start is drawn, past what the fold shows: the rest costs nothing till it is asked for.
+  await expect(msg).toContainText(`line 30 of the log ${RUN}`);
+  await expect(msg).not.toContainText(`line 80 of the log ${RUN}`);
   // The message after it is on screen: the long one doesn't push the conversation away.
   await expect(row(page, after.sent.id)).toBeInViewport();
   await msg.getByTestId('fold').click();

@@ -1,7 +1,7 @@
 // An agent's markdown, into the tree Markdown.svelte draws: what agents write most, and what the
 // reader it replaced (a few regular expressions, line by line) drew wrong.
 import { expect, test } from 'vitest';
-import { blocksOf, plainOf, type Block, type Inline } from '../src/lib/markdown.ts';
+import { blocksOf, plainOf, startOfBlocks, type Block, type Inline } from '../src/lib/markdown.ts';
 
 const t = (text: string): Inline => ({ type: 'text', text });
 const p = (...children: Inline[]): Block => ({ type: 'p', children });
@@ -94,4 +94,45 @@ test('a link\'s definition is shown, and nothing is no blocks', () => {
 
 test('a label in plain words', () => {
   expect(plainOf([t('a '), { type: 'strong', children: [t('b'), { type: 'code', text: 'c' }] }])).toBe('a bc');
+});
+
+test('the start of a message: nothing left out of one no longer than the lines asked for, and its blocks are those given', () => {
+  const blocks = msg('# Report\n\nA line.\nAnother.\n\n- one\n- two\n\n```ts\nconst a = 1;\nconst b = 2;\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |');
+  const whole = startOfBlocks(blocks, 12);
+  expect(whole.cut).toBe(false);
+  expect(whole.blocks).toBe(blocks);
+  expect(startOfBlocks([], 3)).toStrictEqual({ blocks: [], cut: false });
+});
+
+test('the start of a message: whole blocks while they fit, each as many lines as it shows, and nothing after the lines run out', () => {
+  const blocks = msg(Array.from({ length: 10 }, (_, i) => `Paragraph ${i}`).join('\n\n'));
+  expect(startOfBlocks(blocks, 4)).toStrictEqual({ blocks: blocks.slice(0, 4), cut: true });
+  // A line's end inside a paragraph is a line more, and a paragraph wider than the column as many as it wraps to.
+  expect(startOfBlocks(msg('one\ntwo\nthree\n\nlast'), 3)).toStrictEqual({ blocks: msg('one\ntwo\nthree'), cut: true });
+  expect(startOfBlocks(msg(`${'word '.repeat(40)}\n\nlast`), 3)).toStrictEqual({ blocks: msg('word '.repeat(40)), cut: true });
+  expect(startOfBlocks(msg(`${'word '.repeat(40)}\n\nlast`), 4).cut).toBe(false);
+});
+
+test('the start of a message: the block the lines run out in is cut, a paragraph at a word\'s character and never inside one', () => {
+  expect(startOfBlocks(msg('x'.repeat(400)), 2)).toStrictEqual({ blocks: [p(t('x'.repeat(160)))], cut: true });
+  expect(startOfBlocks(msg(`**${'x'.repeat(100)}** and \`${'y'.repeat(100)}\``), 2)).toStrictEqual({
+    blocks: [p({ type: 'strong', children: [t('x'.repeat(100))] }, t(' and '), { type: 'code', text: 'y'.repeat(55) })], cut: true,
+  });
+  expect(startOfBlocks(msg(`${'x'.repeat(79)}😀${'x'.repeat(100)}`), 1)).toStrictEqual({ blocks: [p(t('x'.repeat(79)))], cut: true });
+  // A list's later items, and a table's later rows.
+  const list = startOfBlocks(msg(Array.from({ length: 10 }, (_, i) => `- item ${i}`).join('\n')), 3);
+  expect(list).toStrictEqual({ blocks: msg('- item 0\n- item 1\n- item 2'), cut: true });
+  const table = startOfBlocks(msg(`| a | b |\n|---|---|\n${Array.from({ length: 10 }, (_, i) => `| ${i} | ${i} |`).join('\n')}`), 4);
+  expect(table).toStrictEqual({ blocks: msg('| a | b |\n|---|---|\n| 0 | 0 |\n| 1 | 1 |\n| 2 | 2 |'), cut: true });
+  // Inside a quote, and a list's item, alike.
+  expect(startOfBlocks(msg(Array.from({ length: 10 }, (_, i) => `> quoted ${i}`).join('\n>\n')), 2)).toStrictEqual({ blocks: msg('> quoted 0\n>\n> quoted 1'), cut: true });
+});
+
+test('the start of a message: a code block keeps all its text, for Copy, and says how many of its lines to draw', () => {
+  const code = Array.from({ length: 30 }, (_, i) => `const v${i} = ${i};`).join('\n');
+  const { blocks, cut } = startOfBlocks(msg(`Here:\n\n\`\`\`ts\n${code}\n\`\`\`\n\nAfter`), 6);
+  expect(cut).toBe(true);
+  expect(blocks).toStrictEqual([p(t('Here:')), { type: 'code', text: code, lang: 'ts', shown: 5 }]);
+  // One that fits is as it was, with no count.
+  expect(startOfBlocks(msg(`\`\`\`ts\n${code}\n\`\`\`\n\n${'After\n\n'.repeat(20)}`), 40).blocks[0]).toStrictEqual({ type: 'code', text: code, lang: 'ts' });
 });

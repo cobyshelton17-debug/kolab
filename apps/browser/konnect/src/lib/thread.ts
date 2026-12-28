@@ -2,7 +2,8 @@
  * A conversation's messages as its screen shows them (from konnect's Expo app's
  * src/team/thread.ts and routes.ts): which start a group (another sender, more than a minute
  * after the one before, or another day), the day's label, a message's nonce, what a reply quotes,
- * a list's short time, and whether a message is long enough to show folded.
+ * a list's short time, whether a message is long enough to show folded, and the start of one a
+ * person wrote, for where only its start shows.
  */
 import type { Msg } from '@konjir/konnect-client';
 
@@ -81,4 +82,33 @@ export function isLong(text: string, lines = LONG_LINES): boolean {
     if (n > lines) return true;
   }
   return false;
+}
+
+/**
+ * The start of a person's message, shown as written: its first `lines` lines as an 80-character
+ * column would wrap them, blank ones not counted, so each kept is at least a line on screen; the
+ * text itself when it has no more. What is drawn where only a message's start shows (a folded
+ * message, a card of Activity's grid): a pasted log then costs what is seen of it, not all it
+ * holds. An agent's markdown is cut by its blocks (markdown.ts's startOfBlocks).
+ */
+export function startOf(text: string, lines: number): string {
+  let room = lines;
+  for (let at = 0; at < text.length;) {
+    const nl = text.indexOf('\n', at);
+    const end = nl < 0 ? text.length : nl;
+    if (text.slice(at, end).trim()) {
+      // No room left and more words to come: cut before them.
+      if (room <= 0) return text.slice(0, at).trimEnd();
+      const needs = Math.ceil((end - at) / 80);
+      if (needs > room) {
+        // Cut inside the line, and never between the two halves of one character.
+        const cut = at + room * 80;
+        const high = text.charCodeAt(cut - 1);
+        return text.slice(0, high >= 0xd800 && high <= 0xdbff ? cut - 1 : cut);
+      }
+      room -= needs;
+    }
+    at = end + 1;
+  }
+  return text;
 }

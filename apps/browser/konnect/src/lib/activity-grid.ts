@@ -10,7 +10,7 @@
  * row's window is one; two that share a message are one stretch, so every row of a conversation that
  * reaches a message shows the same cards, read once.
  */
-import type { Msg } from '@konjir/konnect-client';
+import { ACTIVITY_CONTEXT, type Msg } from '@konjir/konnect-client';
 import type { ActivityRow } from '@konjir/types';
 import { isGone } from './names.ts';
 
@@ -133,10 +133,23 @@ export function gapLabel(newerIso: string, olderIso: string, now = Date.now()): 
  */
 export const insetFor = (rowWidth: number, cardWidth: number) => Math.max(12, Math.round(Math.min(rowWidth / 3, (rowWidth - cardWidth) / 2)));
 
-/** The most cards a row shows at once: past it, the far end is let go, and shown again if scrolled back to. */
-export const ROW_CAP = 200;
-/** How many more cards a row shows when it is scrolled near a stretch it holds but doesn't show. */
-export const ROW_STEP = 50;
+/**
+ * How many cards a row shows: as it opens, its mention and `open` either side; `step` more when it
+ * is scrolled near an end; and at most `cap` at once (past it, the far end is let go, and shown
+ * again if scrolled back to).
+ */
+export interface RowLimits { open: number; cap: number; step: number }
+/**
+ * A row's limits on a desk, where it opens with all its own window came with (ACTIVITY_CONTEXT),
+ * and on a phone: there a card takes most of the row's width, so its cards are passed one at a
+ * time, and each one drawn costs a slower machine more.
+ */
+export const ROW_LIMITS = {
+  desk: { open: Math.max(ACTIVITY_CONTEXT.newer, ACTIVITY_CONTEXT.older), cap: 200, step: 50 },
+  phone: { open: 3, cap: 60, step: 6 },
+} as const satisfies Record<string, RowLimits>;
+/** A desk's cap, by name. */
+export const ROW_CAP = ROW_LIMITS.desk.cap;
 
 /**
  * The indexes of `ids` a row shows, from `from` (its newest shown; undefined, the newest) to `to`
@@ -149,17 +162,36 @@ export function shownSpan(ids: readonly string[], from?: string, to?: string): [
 }
 
 /**
- * A row's span grown by ROW_STEP toward `side` within `ids`, and at most ROW_CAP long, the other end
- * let go: as `from` and `to` (undefined at either end of `ids`, so what is added there later shows).
+ * The indexes of its stretch's `ids` a row shows. As it opens, its mention (`anchor`) and `open`
+ * cards either side, however long the stretch: every row of a conversation shares its stretch, and
+ * a busy conversation's runs to hundreds of messages, which each of its rows would otherwise draw.
+ * Once it has been scrolled to an end (`grown`), from `from` to `to` (shownSpan). At most `cap`
+ * either way, the older end let go: a row at its newest end shows what comes in there.
  */
-export function grow(ids: readonly string[], span: [number, number], side: 'newer' | 'older'): { from?: string; to?: string } {
+export function rowSpan(ids: readonly string[], anchor: string, view: { from?: string; to?: string; grown?: boolean } | undefined, { open, cap }: RowLimits = ROW_LIMITS.desk): [number, number] {
+  let i0: number;
+  let i1: number;
+  if (view?.grown) [i0, i1] = shownSpan(ids, view.from, view.to);
+  else {
+    const a = Math.max(0, ids.indexOf(anchor));
+    [i0, i1] = [Math.max(0, a - open), Math.min(ids.length - 1, a + open)];
+  }
+  return [i0, Math.max(i0, Math.min(i1, i0 + cap - 1))];
+}
+
+/**
+ * A row's span grown by `step` toward `side` within `ids`, and at most `cap` long, the other end
+ * let go: as `from` (undefined at the newest end of `ids`, so what comes in there later shows) and
+ * `to` (always a message: what is read past the oldest end shows once the row is scrolled there).
+ */
+export function grow(ids: readonly string[], span: [number, number], side: 'newer' | 'older', { cap, step }: RowLimits = ROW_LIMITS.desk): { from?: string; to?: string; grown: true } {
   let [i0, i1] = span;
   if (side === 'newer') {
-    i0 = Math.max(0, i0 - ROW_STEP);
-    i1 = Math.min(i1, i0 + ROW_CAP - 1);
+    i0 = Math.max(0, i0 - step);
+    i1 = Math.min(i1, i0 + cap - 1);
   } else {
-    i1 = Math.min(ids.length - 1, i1 + ROW_STEP);
-    i0 = Math.max(i0, i1 - ROW_CAP + 1);
+    i1 = Math.min(ids.length - 1, i1 + step);
+    i0 = Math.max(i0, i1 - cap + 1);
   }
-  return { from: i0 === 0 ? undefined : ids[i0], to: i1 === ids.length - 1 ? undefined : ids[i1] };
+  return { from: i0 === 0 ? undefined : ids[i0], to: ids[i1], grown: true };
 }

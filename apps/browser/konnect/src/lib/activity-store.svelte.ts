@@ -11,10 +11,10 @@ import type { VirtualItem } from '@tanstack/virtual-core';
 import { KonnectRefused, conversationPage, toMsg, type KonnectApi, type Msg, type PageAt } from '@konjir/konnect-client';
 import type { ActivityRow } from '@konjir/types';
 import { DockedReplies } from './reply-dock.svelte.ts';
-import { addPiece, convKey, convOf, grow, overlaps, pieceWith, shownSpan, type ConvKey, type Edge, type GridConversation, type GridRow, type Piece } from './activity-grid.ts';
+import { ROW_LIMITS, addPiece, convKey, convOf, grow, overlaps, pieceWith, rowSpan, type ConvKey, type Edge, type GridConversation, type GridRow, type Piece, type RowLimits } from './activity-grid.ts';
 
-/** What a row shows of its stretch (from and to, activity-grid.ts's shownSpan), and which of its cards are opened whole. */
-export interface RowView { from?: string; to?: string; open?: string[] }
+/** What a row shows of its stretch (activity-grid.ts's rowSpan: around its mention, or from and to once `grown`), and which of its cards are opened whole. */
+export interface RowView { from?: string; to?: string; grown?: boolean; open?: string[] }
 /** Where a row was scrolled to: the card at its left edge, and how far past that card's start. */
 export interface RowPos { id: string; dx: number }
 
@@ -124,15 +124,15 @@ export class ActivityStore {
 
   /**
    * Shows more of a row's stretch toward `side`: what it holds already, else the next page of the
-   * conversation that way, read once for every row of it. The row's span keeps to ROW_CAP.
+   * conversation that way, read once for every row of it. The row's span keeps to `limits`, its own (a phone's are smaller).
    */
-  async more(row: Pick<GridRow, 'id' | 'conversation' | 'anchor'>, side: 'newer' | 'older'): Promise<void> {
+  async more(row: Pick<GridRow, 'id' | 'conversation' | 'anchor'>, side: 'newer' | 'older', limits: RowLimits = ROW_LIMITS.desk): Promise<void> {
     const s = this.stretchOf(row);
     if (!s) return;
     const view = this.views.get(row.id) ?? {};
-    const span = shownSpan(s.ids, view.from, view.to);
+    const span = rowSpan(s.ids, row.anchor, view, limits);
     const inside = side === 'newer' ? span[0] > 0 : span[1] < s.ids.length - 1;
-    if (inside) { this.views.set(row.id, { ...view, ...grow(s.ids, span, side) }); return; }
+    if (inside) { this.views.set(row.id, { ...view, ...grow(s.ids, span, side, limits) }); return; }
     const edge: Edge = side === 'newer' ? s.newer : s.older;
     if (!edge) return;
     const conv = convKey(row.conversation);
@@ -156,7 +156,7 @@ export class ActivityStore {
       const grown = this.stretchOf(row);
       if (grown) {
         const v = this.views.get(row.id) ?? {};
-        this.views.set(row.id, { ...v, ...grow(grown.ids, shownSpan(grown.ids, v.from, v.to), side) });
+        this.views.set(row.id, { ...v, ...grow(grown.ids, rowSpan(grown.ids, row.anchor, v, limits), side, limits) });
       }
     } catch {
       // Left as it was: the next scroll there asks again.

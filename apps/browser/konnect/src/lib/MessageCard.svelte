@@ -2,7 +2,8 @@
   One message at a card's size, in a row of Activity's grid (docs/plans/konnect-activity-grid.md):
   the sender's picture, name and time, then the message as its conversation renders it (MessageBody:
   its words, references and files). A card is a fixed width and height; a longer message fades at
-  its foot, and Show all opens it whole in place, growing the row for that card alone. The row's own
+  its foot, and Show all opens it whole in place, growing the row for that card alone; until then
+  only its first lines are drawn (CARD_LINES), since a row draws a dozen cards. The row's own
   mention (and the rest of its burst or turn) is `marked`, with the accent's edge and tint; another
   mention of the person here is marked faintly, and when it has a row of its own, its marker goes
   there (`toRow`).
@@ -17,6 +18,11 @@
   The card is the row's stop for the keyboard (ActivityGrid moves between cards); what is inside it,
   links, Reply and Show all, comes after it with Tab.
 -->
+<script lang="ts" module>
+  /** The lines of a message a card draws until it is opened: a phone's card, the tallest, shows about sixteen. */
+  export const CARD_LINES = 24;
+</script>
+
 <script lang="ts">
   import { Avatar, Icon } from '@konjir/browser-ui';
   import { DELETED_ACCOUNT, type Member } from '@konjir/types';
@@ -58,15 +64,19 @@
 
   // Whether the message is longer than the card: it fades at the foot, and Show all opens it. The
   // card's content box keeps its height, so what is watched is the wrapper inside it, which grows with
-  // what loads late (an image, a reference's card) as well as the box itself.
-  let over = $state(false);
+  // what loads late (an image, a reference's card) as well as the box itself. A card not opened draws
+  // only the message's first lines (CARD_LINES, more than the tallest card shows): one with more is
+  // longer than the card whatever it measures.
+  let taller = $state(false);
+  let cut = $state(false);
+  const over = $derived(taller || cut);
   const watch = (el: HTMLElement) => {
     const inner = el.firstElementChild as HTMLElement;
-    const check = () => { over = inner.offsetHeight > el.clientHeight + 2; };
+    const check = () => { taller = inner.offsetHeight > el.clientHeight + 2; };
+    // The observer says each one's size once as it starts, after the page is laid out: measuring here as well would lay it out for every card drawn.
     const ro = new ResizeObserver(check);
     ro.observe(el);
     ro.observe(inner);
-    check();
     return () => ro.disconnect();
   };
 </script>
@@ -88,7 +98,7 @@
   </header>
   {#if m.reply_to}<a class="quote" href={parentHref} title={parentHref && 'Go to the original message'} data-testid="quote">{parent ? `${senderName(parent, members)}: ${quoteOf(parent.message, 60)}` : 'Replying to an earlier message'}</a>{/if}
   <div class="content" {@attach watch}>
-    <div class="grows"><MessageBody {m} agent={agent} /></div>
+    <div class="grows"><MessageBody {m} agent={agent} clip={open ? undefined : CARD_LINES} onclip={(c) => { cut = c; }} /></div>
   </div>
   {#if over || open || onReplies}
     <div class="foot">

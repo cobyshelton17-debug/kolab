@@ -3,21 +3,35 @@
   it has one, Copy, and, for a long one where the conversation can post one, Save as artifact
   (`onSave`), in a bar above the code so nothing lies over it. Its colors come from highlight.ts,
   once the library is here: the same text until then, so its height never changes.
+
+  `shown`, where only a message's start shows (markdown.ts's startOfBlocks): only that many of its
+  lines are drawn and colored. Copy and Save as artifact take all of it.
 -->
 <script lang="ts">
   import { highlight, highlighted, type Lit } from './highlight.ts';
 
-  interface Props { text: string; lang: string; onSave?: (code: string, language: string) => void }
-  let { text, lang, onSave }: Props = $props();
+  interface Props { text: string; lang: string; onSave?: (code: string, language: string) => void; shown?: number }
+  let { text, lang, onSave, shown }: Props = $props();
+
+  /** What is drawn of it: all, or its first `shown` lines. */
+  const drawn = $derived.by(() => {
+    if (shown === undefined) return text;
+    let end = -1;
+    for (let n = 0; n < shown; n++) {
+      end = text.indexOf('\n', end + 1);
+      if (end < 0) return text;
+    }
+    return text.slice(0, end);
+  });
 
   /** A code block of at least this many lines is long enough to keep as an artifact. */
   const LONG = 8;
   const long = $derived(text.split('\n').length >= LONG);
 
   let colored = $state<{ text: string; lang: string; lit: Lit[] }>();
-  const lit = $derived(colored && colored.text === text && colored.lang === lang ? colored.lit : highlighted(text, lang));
+  const lit = $derived(colored && colored.text === drawn && colored.lang === lang ? colored.lit : highlighted(drawn, lang));
   $effect(() => {
-    const t = text, l = lang;
+    const t = drawn, l = lang;
     if (highlighted(t, l)) return;
     let live = true;
     void highlight(t, l).then((x) => { if (live && x) colored = { text: t, lang: l, lit: x }; });
@@ -44,7 +58,7 @@
     {#if onSave && long}<button type="button" onclick={() => onSave(text, lang)} data-testid="save-code">Save as artifact</button>{/if}
     <button type="button" onclick={copy} data-testid="copy-code">{copied ? 'Copied' : 'Copy'}<span class="sr"> code</span></button>
   </div>
-  <pre><code>{#if lit}{@render spans(lit)}{:else}{text}{/if}</code></pre>
+  <pre><code>{#if lit}{@render spans(lit)}{:else}{drawn}{/if}</code></pre>
 </div>
 
 <style>
