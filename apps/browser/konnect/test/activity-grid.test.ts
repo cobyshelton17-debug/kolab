@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROW_CAP, addPiece, agoLong, agoShort, answerable, convKey, convOf, gapLabel, grow, insetFor, join, overlaps, shownSpan, type Piece } from '../src/lib/activity-grid.ts';
+import { ROW_CAP, ROW_LIMITS, addPiece, agoLong, agoShort, answerable, convKey, convOf, gapLabel, grow, insetFor, join, overlaps, rowSpan, shownSpan, type Piece } from '../src/lib/activity-grid.ts';
 
 const ids = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => `m${String(from - i).padStart(3, '0')}`);
 
@@ -48,15 +48,52 @@ describe('what a row shows', () => {
     expect(shownSpan(all, 'gone')).toStrictEqual([0, 9]);
   });
 
+  it('as it opens, its mention and a few cards either side, however long its stretch', () => {
+    const all = ids(499, 0);
+    const { desk, phone } = ROW_LIMITS;
+    // The mention is m400, at index 99: six either side on a desk, three on a phone.
+    expect(rowSpan(all, 'm400', undefined, desk)).toStrictEqual([93, 105]);
+    expect(rowSpan(all, 'm400', undefined, phone)).toStrictEqual([96, 102]);
+    // Which cards are opened whole says nothing of how far it has been scrolled.
+    expect(rowSpan(all, 'm400', { from: undefined, to: undefined }, desk)).toStrictEqual([93, 105]);
+    // Near an end of the stretch, what there is that side.
+    expect(rowSpan(all, 'm498', undefined, desk)).toStrictEqual([0, 7]);
+    expect(rowSpan(all, 'm002', undefined, desk)).toStrictEqual([491, 499]);
+    // A mention alone, its stretch not read yet.
+    expect(rowSpan(['m400'], 'm400', undefined, phone)).toStrictEqual([0, 0]);
+  });
+
+  it('once scrolled to an end, from and to; at its newest end what comes in shows, and never more than its cap', () => {
+    const all = ids(499, 0);
+    const { desk, phone } = ROW_LIMITS;
+    expect(rowSpan(all, 'm400', { from: 'm420', to: 'm380', grown: true }, desk)).toStrictEqual([79, 119]);
+    // At the newest end (`from` undefined): a message that comes in is shown, and the older end stays.
+    expect(rowSpan(all, 'm490', { to: 'm480', grown: true }, desk)).toStrictEqual([0, 19]);
+    expect(rowSpan(['m500', ...all], 'm490', { to: 'm480', grown: true }, desk)).toStrictEqual([0, 20]);
+    // Past its cap, the older end is let go: a phone's row holds fewer.
+    expect(rowSpan(all, 'm490', { to: 'm100', grown: true }, desk)).toStrictEqual([0, desk.cap - 1]);
+    expect(rowSpan(all, 'm490', { to: 'm100', grown: true }, phone)).toStrictEqual([0, phone.cap - 1]);
+  });
+
   it('grown either way, at most ROW_CAP, the far end let go', () => {
     const all = ids(499, 0);
-    expect(grow(all, [100, 120], 'newer')).toStrictEqual({ from: all[50], to: all[120] });
-    expect(grow(all, [30, 120], 'newer')).toStrictEqual({ from: undefined, to: all[120] });
-    expect(grow(all, [0, 199], 'older')).toStrictEqual({ from: all[50], to: all[249] });
-    expect(grow(all, [400, 470], 'older')).toStrictEqual({ from: all[400], to: undefined });
+    expect(grow(all, [100, 120], 'newer')).toStrictEqual({ from: all[50], to: all[120], grown: true });
+    expect(grow(all, [30, 120], 'newer')).toStrictEqual({ from: undefined, to: all[120], grown: true });
+    expect(grow(all, [0, 199], 'older')).toStrictEqual({ from: all[50], to: all[249], grown: true });
+    // At the stretch's oldest end, its oldest message by name: what is read past it shows when the row is scrolled there.
+    expect(grow(all, [400, 470], 'older')).toStrictEqual({ from: all[400], to: all[499], grown: true });
     const { from, to } = grow(all, [300, 499], 'newer');
     const [i0, i1] = shownSpan(all, from, to);
     expect(i1 - i0 + 1).toBe(ROW_CAP);
+  });
+
+  it('a phone\'s row grows by fewer, and holds fewer', () => {
+    const all = ids(499, 0);
+    const { phone } = ROW_LIMITS;
+    expect(grow(all, [96, 102], 'older', phone)).toStrictEqual({ from: all[96], to: all[102 + phone.step], grown: true });
+    expect(grow(all, [96, 102], 'newer', phone)).toStrictEqual({ from: all[96 - phone.step], to: all[102], grown: true });
+    const grown = grow(all, [100, 100 + phone.cap - 1], 'older', phone);
+    expect(rowSpan(all, 'm300', grown, phone)).toStrictEqual([100 + phone.step, 100 + phone.cap - 1 + phone.step]);
   });
 });
 

@@ -52,6 +52,18 @@
   const waiting = $derived(rows.length - shown.length);
   const atTop = () => (scroller?.scrollTop ?? 0) < 24;
 
+  // The grid's width, which is each row's: a row given it is drawn once, at its size, where one that
+  // must measure itself first is drawn at a desk's, and then again.
+  let width = $state(0);
+  $effect(() => {
+    const el = scroller;
+    if (!el) return;
+    width = el.clientWidth;
+    const ro = new ResizeObserver(() => { width = el.clientWidth; });
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+
   const phone = typeof matchMedia === 'function' && matchMedia('(max-width: 599px)').matches;
   const list = createVirtualizer(() => ({
     count: shown.length,
@@ -207,7 +219,7 @@
         <div class="slot" data-index={v.index} style:top="{v.start}px" {@attach list.measure}>
           <ActivityRowView {team} row={r} {store} {members} {me} index={v.index} setsize={hasMore ? -1 : shown.length}
             tabStop={r.id === tabRow ? tabCard : undefined} {rowOf} onCardFocus={(row, card) => { stop = { row, card }; }}
-            onToRow={goToRow} onReply={(r, m) => void reply(r, m)} onReplies={(r, m) => replies.open({ conversation: r.conversation, m })} answering={store.reply.to?.row === r.id ? store.reply.to.m.id : undefined} {register} />
+            onToRow={goToRow} onReply={(r, m) => void reply(r, m)} onReplies={(r, m) => replies.open({ conversation: r.conversation, m })} answering={store.reply.to?.row === r.id ? store.reply.to.m.id : undefined} {register} gridWidth={width} />
         </div>
       {/each}
     </div>

@@ -6,9 +6,11 @@
   (`scroll-snap-type: x proximity`, the snap points a card at that same inset), with
   `overscroll-behavior-x: contain` so a swipe past an end never goes back a page.
 
-  Its cards are its conversation's stretch around the mention, shared with every row of that
-  conversation (activity-store.svelte.ts). Scrolled within two cards of either end, it shows more:
-  what the stretch holds, else the conversation's next page that way, at most ROW_CAP cards at once.
+  Its cards are of its conversation's stretch around the mention, shared with every row of that
+  conversation (activity-store.svelte.ts): it opens with the mention and six cards either side
+  (three on a phone), however long the stretch is. Scrolled within two cards of either end, it shows more: what the
+  stretch holds, else the conversation's next page that way, at most its cap of cards at once, fewer
+  on a phone (activity-grid.ts's ROW_LIMITS).
   Whatever comes in at either end (a page, or a live message) leaves what is on screen where it is;
   at the newest end, the row scrolls along to show a live message. Where it is scrolled to is kept by the store, so
   it is where it was when its DOM comes back, or the person comes back from a conversation.
@@ -48,7 +50,7 @@
   import { Avatar, Icon } from '@konjir/browser-ui';
   import { toMsg, type Msg } from '@konjir/konnect-client';
   import { type Member } from '@konjir/types';
-  import { SAYS, agoLong, agoShort, answerable, gapLabel, insetFor, shownSpan, type GridRow } from './activity-grid.ts';
+  import { ROW_LIMITS, SAYS, agoLong, agoShort, answerable, gapLabel, insetFor, rowSpan, type GridRow, type RowLimits } from './activity-grid.ts';
   import type { ActivityStore } from './activity-store.svelte.ts';
   import MessageCard from './MessageCard.svelte';
   import { displayName, isGone, senderName } from './names.ts';
@@ -77,12 +79,26 @@
     /** The id of the message being answered from this row. */
     answering?: string;
     register: (row: string, api: RowApi | undefined) => void;
+    /** The width it will have, where what draws it knows (the grid's own): it sizes its cards by that until it has measured itself. */
+    gridWidth?: number;
   }
-  let { team, row, store, members, me, index, setsize, tabStop, rowOf, onCardFocus, onToRow, onReply, onReplies, answering, register }: Props = $props();
+  let { team, row, store, members, me, index, setsize, tabStop, rowOf, onCardFocus, onToRow, onReply, onReplies, answering, register, gridWidth }: Props = $props();
+
+  // Sizes: on a desk, cards 300px wide and 176px tall; on a phone (a row under 600px), 82% of the row, and a row about 45% of the screen.
+  let scroller = $state<HTMLElement>();
+  // Its width: as measured, and until then the grid's (`gridWidth`), so it is drawn once, at its size.
+  let measured = $state(0);
+  const width = $derived(measured || gridWidth || 0);
+  let screenH = $state(typeof window === 'undefined' ? 800 : window.innerHeight);
+  const phone = $derived(width > 0 && width < 600);
+  // How many cards it opens with, shows at once, and shows more of at an end: fewer on a phone. Those
+  // of the size it was placed at (`kept`): a window made narrower afterwards takes no card from under the person.
+  let kept = $state.raw<RowLimits>();
+  const limits = $derived(kept ?? (phone ? ROW_LIMITS.phone : ROW_LIMITS.desk));
 
   const stretch = $derived(store.stretchOf(row));
   const view = $derived(store.views.get(row.id));
-  const span = $derived(stretch ? shownSpan(stretch.ids, view?.from, view?.to) : [0, 0]);
+  const span = $derived(stretch ? rowSpan(stretch.ids, row.anchor, view, limits) : [0, 0]);
   const shownIds = $derived(stretch ? stretch.ids.slice(span[0], span[1] + 1) : [row.anchor]);
   // As drawn: oldest first, so newest at the right.
   const cards = $derived(shownIds.toReversed().map((id) => store.messages.get(id) ?? (id === row.anchor ? ('read_at' in row.message || 'channel' in row.message ? toMsg(row.message) : row.message) : undefined)).filter((m) => m !== undefined));
@@ -104,11 +120,6 @@
     : conversationHref(team, 'dm', c.with, { message, as: c.as }));
   const label = $derived(`${where}, ${by} ${SAYS[row.kind]}${row.marked.length > 1 ? ` ${row.marked.length} times` : ''}, ${agoLong(row.at)}`);
 
-  // Sizes: on a desk, cards 300px wide and 176px tall; on a phone (a row under 600px), 82% of the row, and a row about 45% of the screen.
-  let scroller = $state<HTMLElement>();
-  let width = $state(0);
-  let screenH = $state(typeof window === 'undefined' ? 800 : window.innerHeight);
-  const phone = $derived(width > 0 && width < 600);
   const cardW = $derived(phone ? Math.round(width * 0.82) : 300);
   const cardH = $derived(phone ? Math.max(150, Math.round(screenH * 0.45) - 70) : 176);
   const inset = $derived(width ? width - cardW - insetFor(width, cardW) : 0);
@@ -159,6 +170,7 @@
     pinned = false;
     mark(el);
     placedOn = has;
+    kept ??= untrack(() => limits);
     check();
   });
 
@@ -186,8 +198,8 @@
     const to = heading && cardEl(heading);
     if (to && Math.abs(el.scrollLeft - Math.min(Math.max(0, xOf(to) - inset), el.scrollWidth - el.clientWidth)) < 8) heading = undefined;
     // Within two cards of an end: more that way.
-    if (hasOlder && el.scrollLeft < pitch * 2) void store.more(row, 'older');
-    if (hasNewer && (pinned || el.scrollLeft + el.clientWidth > el.scrollWidth - pitch * 2)) void store.more(row, 'newer');
+    if (hasOlder && el.scrollLeft < pitch * 2) void store.more(row, 'older', limits);
+    if (hasNewer && (pinned || el.scrollLeft + el.clientWidth > el.scrollWidth - pitch * 2)) void store.more(row, 'newer', limits);
   }
   // What it shows changed (more loaded, a live message): look again once it is drawn.
   $effect(() => { void shownIds; void stretch?.newer; void stretch?.older; untrack(() => { if (placed) requestAnimationFrame(check); }); });
@@ -253,7 +265,8 @@
     async focus(id) {
       if (!shownIds.includes(id) && stretch?.ids.includes(id)) {
         const i = stretch.ids.indexOf(id);
-        store.views.set(row.id, { ...view, from: i <= 100 ? undefined : stretch.ids[i - 100], to: stretch.ids[Math.min(stretch.ids.length - 1, i + 100)] });
+        const half = limits.cap / 2;
+        store.views.set(row.id, { ...view, from: i <= half ? undefined : stretch.ids[i - half], to: stretch.ids[Math.min(stretch.ids.length - 1, i + half - 1)], grown: true });
         await tick();
       }
       const el = cardEl(id);
@@ -280,7 +293,7 @@
   });
 
   const resize = (el: HTMLElement) => {
-    const ro = new ResizeObserver(() => { width = el.clientWidth; screenH = window.innerHeight; });
+    const ro = new ResizeObserver(() => { measured = el.clientWidth; screenH = window.innerHeight; });
     ro.observe(el);
     // The person's own scroll ends the row's.
     const own = () => { heading = undefined; };

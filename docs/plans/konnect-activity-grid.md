@@ -130,6 +130,9 @@ What counts as a mention, from the person's side:
 - **More cards** load when a row's scroll gets within two cards of a loaded end, using the
   conversation's own paging (`cursor=next` for older, `cursor=newer` for newer). A row holds at most
   about 200 cards; past that the far end is let go and loaded again if scrolled back to.
+- **A phone's row shows fewer.** There a card is most of the row's width, so cards are passed one at
+  a time. A row opens with its mention and 3 cards either side, shows 6 more at an end, and holds at
+  most 60.
 - **Rows of the same conversation share messages in the cache**, keyed by message id. So two rows
   of `#deploy` show the same card the same way, and a message loaded for one isn't fetched again
   for the other.
@@ -285,11 +288,23 @@ cleared conversation's turns and windows.
   holds their direct messages). Each conversation's loaded
   *stretches* (`activity-grid.ts`'s `Piece`) are contiguous runs with an edge each way: a cursor,
   `around` a message, or the end. Rows of one conversation whose windows overlap share one stretch, so
-  a card is read once and loaded once for all of them. The store also keeps each row's span (at most
-  `ROW_CAP` 200 cards, the far end let go) and where each row was scrolled (the card at its left edge
-  and the offset into it). These survive virtualization and going to a conversation and back, as does
-  the grid's own scroll, kept as the row at its top and how far into it, so coming back finds that
-  row though rows came or went above it (and newer rows still wait behind the pill).
+  a card is read once and loaded once for all of them. The store also keeps each row's span and where
+  each row was scrolled (the card at its left edge and the offset into it). These survive
+  virtualization and going to a conversation and back, as does the grid's own scroll, kept as the row
+  at its top and how far into it, so coming back finds that row though rows came or went above it
+  (and newer rows still wait behind the pill).
+- **What a row costs to draw** is kept small, since a slow phone draws one every time the grid
+  scrolls past it:
+  - **A row draws its own part of the stretch, not all of it** (`rowSpan`): as it opens, its mention
+    and the cards either side that its window came with, then more as it's scrolled to an end
+    (`ROW_LIMITS`: a desk opens with 6 either side, grows by 50 and holds 200; a phone 3, 6 and 60).
+    A busy conversation's rows share a stretch hundreds of messages long. When each row drew all of
+    it, a phone's first screen of Activity held about 330 cards, and scrolling crashed the page.
+  - **A card draws only the start of its message** until it's opened (`CARD_LINES`, 24 lines, more
+    than the tallest card shows). A message with more always has Show all. A row draws a dozen
+    cards, so a long report in each was most of the cost of a row.
+  - **A row is given the grid's width**, so it's drawn once, at its size. A row that measures itself
+    first is drawn at a desk's size and then again at a phone's.
 - **Where a row starts:** the anchor sits at `min(width / 3, (width - card) / 2)`. That is a third in on
   a desk; on a phone it centres the 82%-wide card so both neighbours peek. `scroll-padding-inline-start`
   is set to the same inset, so every snap puts a card there.

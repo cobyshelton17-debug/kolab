@@ -25,7 +25,9 @@ export type Inline =
 export interface ListItem { checked?: boolean; blocks: Block[] }
 
 export type Block =
-  | { type: 'p'; children: Inline[] } | { type: 'h'; level: number; children: Inline[] } | { type: 'code'; text: string; lang: string }
+  | { type: 'p'; children: Inline[] } | { type: 'h'; level: number; children: Inline[] }
+  /** `shown`: how many of its lines to draw, where only a message's start shows (startOfBlocks); its text is whole either way, for Copy. */
+  | { type: 'code'; text: string; lang: string; shown?: number }
   | { type: 'list'; ordered: boolean; start: number; items: ListItem[] } | { type: 'quote'; blocks: Block[] }
   | { type: 'hr' } | { type: 'table'; head: Inline[][]; align: Align[]; rows: Inline[][][] };
 
@@ -134,4 +136,98 @@ export function blocksOf(src: string, opts: MarkdownOptions = {}): Block[] {
   } catch {
     return [{ type: 'p', children: [{ type: 'text', text: src }] }];
   }
+}
+
+/** The width of the column a message's lines are counted by, in characters (thread.ts's isLong counts by the same). */
+const COLUMN = 80;
+
+/** What is left to draw of a message's start, in characters of the column; `col`, how far along its line the paragraph being read is. */
+interface Room { left: number; col: number; cut: boolean }
+
+/** A paragraph's words, up to what the room has left: each costs its characters, and a line's end the rest of its line. */
+function startOfInline(nodes: Inline[], room: Room): Inline[] {
+  const out: Inline[] = [];
+  for (const n of nodes) {
+    if (room.left <= 0) { room.cut = true; break; }
+    if (n.type === 'br') {
+      room.left -= COLUMN - room.col;
+      room.col = 0;
+      out.push(n);
+    } else if (n.type === 'text' || n.type === 'code') {
+      if (n.text.length > room.left) {
+        // Never between the two halves of one character.
+        const high = n.text.charCodeAt(room.left - 1);
+        out.push({ ...n, text: n.text.slice(0, high >= 0xd800 && high <= 0xdbff ? room.left - 1 : room.left) });
+        room.left = 0;
+        room.cut = true;
+        break;
+      }
+      room.left -= n.text.length;
+      room.col = (room.col + n.text.length) % COLUMN;
+      out.push(n);
+    } else out.push({ ...n, children: startOfInline(n.children, room) });
+  }
+  return out;
+}
+
+function startOfList(blocks: Block[], room: Room): Block[] {
+  const out: Block[] = [];
+  for (const b of blocks) {
+    if (room.left <= 0) { room.cut = true; break; }
+    switch (b.type) {
+      case 'p': case 'h': {
+        room.col = 0;
+        const before = room.left;
+        const children = startOfInline(b.children, room);
+        // Its last line is a whole one, and it is one line at least.
+        if (room.col > 0 || room.left === before) room.left -= COLUMN - room.col;
+        out.push({ ...b, children });
+        break;
+      }
+      case 'code': {
+        let lines = 1;
+        for (let i = b.text.indexOf('\n'); i >= 0; i = b.text.indexOf('\n', i + 1)) lines++;
+        const fit = Math.ceil(room.left / COLUMN);
+        if (lines > fit) { out.push({ ...b, shown: fit }); room.cut = true; } else out.push(b);
+        room.left -= lines * COLUMN;
+        break;
+      }
+      case 'table': {
+        // Its header's line, then a line a row.
+        room.left -= COLUMN;
+        const fit = Math.max(0, Math.ceil(room.left / COLUMN));
+        if (b.rows.length > fit) { out.push({ ...b, rows: b.rows.slice(0, fit) }); room.cut = true; } else out.push(b);
+        room.left -= b.rows.length * COLUMN;
+        break;
+      }
+      case 'list': {
+        const items: ListItem[] = [];
+        for (const item of b.items) {
+          if (room.left <= 0) { room.cut = true; break; }
+          items.push({ ...item, blocks: startOfList(item.blocks, room) });
+        }
+        out.push({ ...b, items });
+        break;
+      }
+      case 'quote': out.push({ ...b, blocks: startOfList(b.blocks, room) }); break;
+      default: room.left -= COLUMN; out.push(b);
+    }
+  }
+  return out;
+}
+
+/**
+ * The start of a message's blocks: about its first `lines` lines, as an 80-character column would
+ * wrap them, for where only its start shows (a folded message, a card of Activity's grid), so a
+ * long report costs what is seen of it and not all it holds. A paragraph is its words' lines, a
+ * code block its own, a table one for its header and one a row, a rule one. Where the lines run
+ * out, the block they run out in is cut (a paragraph's later words, a table's later rows, a
+ * list's later items) and the rest is left out. A code block alone keeps all its text and says
+ * how many lines of it to draw (`shown`): Copy and Save as artifact take the whole of it.
+ * `cut`: whether anything was left out; when nothing was, the blocks are those given.
+ */
+export function startOfBlocks(blocks: Block[], lines: number): { blocks: Block[]; cut: boolean } {
+  const room: Room = { left: lines * COLUMN, col: 0, cut: false };
+  const start = startOfList(blocks, room);
+  return room.cut ? { blocks: start, cut: true } : { blocks, cut: false };
 }

@@ -13,9 +13,15 @@
   import CodeBlock from './CodeBlock.svelte';
   import { blocksOf, type Block, type Inline, type ListItem } from './markdown.ts';
 
-  interface Props { source: string; onSaveCode?: (code: string, language: string) => void; refs?: References; breaks?: boolean }
+  interface Props {
+    /** The markdown; or its blocks, read already (markdown.ts's blocksOf), from one that draws only some of them (MessageBody). */
+    source: string | Block[];
+    onSaveCode?: (code: string, language: string) => void;
+    refs?: References;
+    breaks?: boolean;
+  }
   let { source, onSaveCode, refs, breaks = false }: Props = $props();
-  const blocks = $derived(blocksOf(source, { breaks }));
+  const blocks = $derived(typeof source === 'string' ? blocksOf(source, { breaks }) : source);
 </script>
 
 {#snippet plain(text: string)}{#if refs}{#each refs.inline(text) as p, i (i)}{#if typeof p === 'string'}{p}{:else}<ItemRef ref={p} />{/if}{/each}{:else}{text}{/if}{/snippet}
@@ -32,7 +38,7 @@
 
 {#snippet drawn(list: Block[])}
   {#each list as b, i (i)}
-    {#if b.type === 'code'}<CodeBlock text={b.text} lang={b.lang} onSave={onSaveCode} />
+    {#if b.type === 'code'}<CodeBlock text={b.text} lang={b.lang} shown={b.shown} onSave={onSaveCode} />
     {:else if b.type === 'h'}<p class="h h{b.level}">{@render inline(b.children, false)}</p>
     {:else if b.type === 'list'}
       {#if b.ordered}<ol start={b.start}>{@render listItems(b.items)}</ol>{:else}<ul>{@render listItems(b.items)}</ul>{/if}

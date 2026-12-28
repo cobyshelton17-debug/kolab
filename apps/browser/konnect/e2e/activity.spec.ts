@@ -3,7 +3,8 @@
  * local konnect of playwright.config.ts: Bo, Cy and Di address Ann in channels of the tests' own, so
  * no other test's channel changes. A row for each mention, newest first, a channel mentioned twice
  * twice; each row a strip of its conversation, newest on the right, opened at its mention with a newer
- * card peeking; more loads at either end; the keyboard on both axes; Back to mention and Open; live
+ * card peeking; more loads at either end, a busy channel's rows each showing their own part of it
+ * and a phone's fewer cards; a long message's card drawing its start; the keyboard on both axes; Back to mention and Open; live
  * messages and mentions; answering a message from its card; a phone's page scrolling both ways; and
  * nothing read by looking.
  */
@@ -280,6 +281,84 @@ test('a phone-sized page scrolls on both axes: down through the rows, and sidewa
   await expect.poll(() => grid.evaluate((g) => g.scrollTop)).toBeGreaterThan(0);
   // Its tab bar, with Activity current.
   await expect(page.getByTestId('tab-activity')).toHaveAttribute('aria-current', 'page');
+});
+
+test('rows of one busy channel each open with their own mention and six cards either side, though they share one long run of it; a row scrolled to an end shows more, and the others stay', async ({ page }) => {
+  const [bo, cy] = await Promise.all([as('bo'), as('cy')]);
+  await bo.makeChannel('busy-e2e');
+  const ids: string[] = [];
+  const mentions: string[] = [];
+  // Sixty messages, every fifth to Ann: each mention's window meets the next one's, so all are one run.
+  for (let i = 0; i < 60; i++) {
+    const to = i % 5 === 2 && i >= 10 && i < 50;
+    const { id } = (await (to ? bo : cy).sendChannelMessage('busy-e2e', to ? `@ann busy-e2e ${i}` : `busy-e2e message ${i}`, to ? { mentions: ['ann'] } : {})).sent;
+    ids.push(id);
+    if (to) mentions.push(id);
+  }
+  await signIn(page, '/hub/activity');
+  const count = (r: Locator) => r.locator('[data-card]').count();
+  const [newest, next] = [row(page, mentions.at(-1)!), row(page, mentions.at(-2)!)];
+  await expect(strip(newest)).toHaveAttribute('data-placed', 'true');
+  await expect(strip(next)).toHaveAttribute('data-placed', 'true');
+  expect(await count(newest)).toBe(13);
+  expect(await count(next)).toBe(13);
+  // Its own six either side: the newest mention is message 47.
+  expect(await newest.locator('[data-card]').evaluateAll((cs) => cs.map((c) => (c as HTMLElement).dataset.card))).toStrictEqual(ids.slice(41, 54));
+  // Scrolled to its older end, it shows more of the run; the row under it is as it was.
+  await expect(async () => {
+    await strip(newest).evaluate((s) => { s.scrollLeft = 0; });
+    expect(await count(newest)).toBeGreaterThan(13);
+  }).toPass();
+  expect(await count(next)).toBe(13);
+});
+
+test('on a phone a row opens with three cards either side of its mention, and shows a few more as it is swiped toward an end', async ({ page }) => {
+  const { mention, ids } = await channelWith('phone-few-e2e', 40, 20);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, '/hub/activity');
+  const r = row(page, mention);
+  await expect(strip(r)).toHaveAttribute('data-placed', 'true');
+  const shown = () => r.locator('[data-card]').evaluateAll((cs) => cs.map((c) => (c as HTMLElement).dataset.card));
+  expect(await shown()).toStrictEqual(ids.slice(17, 24));
+  // Toward older: six more, of what its window came with first.
+  await expect(async () => {
+    await strip(r).evaluate((s) => { s.scrollLeft = 0; });
+    expect((await shown()).length).toBeGreaterThan(7);
+  }).toPass();
+  expect((await shown()).length).toBeLessThanOrEqual(7 + 6);
+  // And on to the conversation's oldest, a few at a time.
+  await expect(async () => {
+    await strip(r).evaluate((s) => { s.scrollLeft = 0; });
+    await expect(card(r, ids[0]!)).toBeAttached({ timeout: 500 });
+  }).toPass();
+});
+
+test('a card draws only the start of a long message until Show all, and a code block in it is copied whole', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  // Bo's reviewer, an agent: its words are markdown.
+  const agent = konnectApi(await teamClient(MCP_FROM_NODE, fixedToken((seeded() as ReturnType<typeof seeded> & { agents: Record<string, string> }).agents['bo-reviewer']!)));
+  await (await as('bo')).makeChannel('long-card-e2e');
+  const code = Array.from({ length: 90 }, (_, i) => `const step${i + 1} = run(${i + 1});`).join('\n');
+  const text = `@ann the report:\n\n\`\`\`ts\n${code}\n\`\`\`\n\n${Array.from({ length: 30 }, (_, i) => `- finding ${i + 1}`).join('\n')}\n\nThe last word of it.`;
+  const { id } = (await agent.sendChannelMessage('long-card-e2e', text, { mentions: ['ann'] })).sent;
+  await signIn(page, '/hub/activity');
+  const r = row(page, id);
+  const c = card(r, id);
+  await expect(strip(r)).toHaveAttribute('data-placed', 'true');
+  await expect(c.getByTestId('md-code')).toContainText('const step1 = run(1);');
+  await expect(c).not.toContainText('const step90 = run(90);');
+  await expect(c).not.toContainText('The last word of it.');
+  // What it leaves out is a click away, whatever the card measures.
+  await expect(c.getByTestId('show-all')).toHaveText('Show all');
+  await c.getByTestId('copy-code').click();
+  await expect(c.getByTestId('copy-code')).toContainText('Copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code);
+  await c.getByTestId('show-all').click();
+  await expect(c).toContainText('const step90 = run(90);');
+  await expect(c).toContainText('The last word of it.');
+  await expect(c.getByTestId('show-all')).toHaveText('Show less');
+  await c.getByTestId('show-all').click();
+  await expect(c).not.toContainText('The last word of it.');
 });
 
 test('Activity\'s header has no switch, and /<team>/mentions, an address someone kept, opens Activity', async ({ page }) => {
